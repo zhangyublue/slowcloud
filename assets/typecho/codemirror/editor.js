@@ -593,6 +593,7 @@ export function mountSlowcloudEditor(options) {
         heading4: '<path d="M4 6v12M10 6v12M4 12h6M19 18V6l-4 8h6"/>',
         heading5: '<path d="M4 6v12M10 6v12M4 12h6M20 6h-5v5h2.5a2.5 2.5 0 0 1 0 5H15"/>',
         heading6: '<path d="M4 6v12M10 6v12M4 12h6M20 7h-2.5A2.5 2.5 0 0 0 15 9.5v6a2.5 2.5 0 0 0 5 0v-1a2.5 2.5 0 0 0-5 0"/>',
+        firstLineIndent: '<path d="M9 6h11M4 12h16M4 18h16M4 4v4m0 0 2-2M4 8 2 6"/>',
         bold: '<path d="M7 5h5a3 3 0 0 1 0 6H7zm0 6h6a3.5 3.5 0 0 1 0 7H7z"/>',
         italic: '<path d="M10 5h8M6 19h8M15 5 9 19"/>',
         strike: '<path d="M16.5 7.5A6 6 0 0 0 12 5.7c-2.5 0-4.2 1.2-4.2 3 0 1.8 1.6 2.7 4.2 3.4s4.2 1.7 4.2 3.5c0 1.9-1.8 3.2-4.4 3.2a6.8 6.8 0 0 1-4.7-1.8M4 12h16"/>',
@@ -673,6 +674,7 @@ export function mountSlowcloudEditor(options) {
 
     const timelineDialog = createTimelineDialog();
     const commands = [
+        ['indent', '首行空两格', 'firstLineIndent', () => insert('　　', '', '')],
         ['bold', '加粗', 'bold', () => insert('**', '**', '加粗文字')],
         ['italic', '斜体', 'italic', () => insert('*', '*', '斜体文字')],
         ['strike', '删除线', 'strike', () => insert('~~', '~~', '删除文字')],

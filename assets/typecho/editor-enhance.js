@@ -1001,6 +1001,12 @@
         indentButton.classList.add('slowcloud-indent-button');
         indentButton.title = labels.indent || '插入两个全角空格';
         indentButton.setAttribute('aria-label', indentButton.title);
+
+        var icon = indentButton.querySelector('span');
+        if (icon) {
+            icon.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+                + '<path d="M9 6h11M4 12h16M4 18h16M4 4v4m0 0 2-2M4 8 2 6"/></svg>';
+        }
     }
 
     function bindTocField() {
