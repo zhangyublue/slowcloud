@@ -81,6 +81,26 @@ Slowcloud 是一个为 Typecho 编写的轻量博客主题，视觉上偏安静�
 - `上传图片 CDN 地址`：填写 CDN 根域名，例如 `https://cdn.example.com`。配置后会改写上传图片和表情图片 URL。
 - `ICP备案号`、`公安联网备案号`：页脚备案信息。
 
+## 照片图集
+
+在文章正文中可以使用 `[photos]` 图集。一行默认均分为 4 列，每张照片默认占 1 列，可以用 `span` 让它占据更多列；所有照片使用统一固定行高，并以 `cover` 方式裁切铺满。
+
+```text
+[photos columns="4" height="200" gap="12"]
+[photo src="/usr/uploads/2026/12/a.jpg" alt="海边日落"]
+[photo src="/usr/uploads/2026/12/b.jpg" alt="老街" span="2"]
+[photo src="https://example.com/c.jpg" alt="窗边"]
+[photo src="https://example.com/d.jpg" alt="远山" span="3"]
+[/photos]
+```
+
+- `columns`：每行的列数，默认 `4`，范围 `1`–`6`。
+- `height`：行高，单位 px，默认 `200`，范围 `40`–`1200`。
+- `gap`：间距，单位 px，默认 `12`，范围 `0`–`64`。
+- `span`：单张照片占据的列数，默认 `1`，不能超过 `columns`。手机端会收为 2 列并自动限制跨列。
+- `src` 为必填图片地址，支持站内相对地址和 `http`、`https` 地址；`alt` 为图片说明。每张 `[photo]` 独占一行，按照书写顺序自动换行，行尾剩余列数不够时不会为了补空位调换顺序。
+- 图集没有图注。无效语法会保留原始文本；代码块中的 `[photos]` 示例不会被解析。后台编辑器工具栏的「插入图集」可以插入模板，分栏全屏预览会实时显示效果。
+
 ## 文件与目录说明
 
 ```txt

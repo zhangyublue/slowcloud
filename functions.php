@@ -3011,6 +3011,197 @@ function slowcloud_clone_timeline_icon(\DOMDocument $document, \DOMElement $sour
     return $result;
 }
 
+function slowcloud_photos_attributes(string $source): ?array
+{
+    $attributes = [];
+    $offset = 0;
+
+    while ($offset < strlen($source)) {
+        if (!preg_match('/\G[ \t]+([a-z-]+)="([^"\r\n]*)"/A', $source, $matches, 0, $offset)) {
+            return null;
+        }
+        $attributes[$matches[1]] = $matches[2];
+        $offset += strlen($matches[0]);
+    }
+
+    return $attributes;
+}
+
+function slowcloud_photos_number(array $attributes, string $name, int $default, int $min, int $max): ?int
+{
+    if (!array_key_exists($name, $attributes)) {
+        return $default;
+    }
+
+    $value = (string) $attributes[$name];
+    if (!preg_match('/^\d+$/', $value)) {
+        return null;
+    }
+
+    $number = (int) $value;
+    return $number >= $min && $number <= $max ? $number : null;
+}
+
+function slowcloud_photos_url_is_valid(string $url): bool
+{
+    if ($url === '' || strlen($url) > 2048 || preg_match('/[\x00-\x1F\x7F]/', $url)) {
+        return false;
+    }
+
+    if (preg_match('/^[a-z][a-z0-9+.-]*:/i', $url) && !preg_match('/^https?:/i', $url)) {
+        return false;
+    }
+
+    return true;
+}
+
+function slowcloud_mask_fenced_code(string $text): array
+{
+    if (strpos($text, '```') === false && strpos($text, '~~~') === false) {
+        return [$text, []];
+    }
+
+    $parts = preg_split('/(\r\n|\r|\n)/', $text, -1, PREG_SPLIT_DELIM_CAPTURE);
+    if (!is_array($parts)) {
+        return [$text, []];
+    }
+
+    $blocks = [];
+    $output = '';
+    $buffer = '';
+    $fenceBuffer = '';
+    $fenced = false;
+    $closing = false;
+    $fenceChar = '';
+    $fenceLength = 0;
+
+    for ($index = 0, $count = count($parts); $index < $count; $index += 1) {
+        if ($index % 2 === 1) {
+            $delimiter = $parts[$index];
+            if ($fenced) {
+                $fenceBuffer .= $delimiter;
+                if ($closing) {
+                    $blocks[] = $fenceBuffer;
+                    $output .= '<!--slowcloud-fenced-code:' . (count($blocks) - 1) . '-->' . $delimiter;
+                    $fenceBuffer = '';
+                    $fenced = false;
+                    $closing = false;
+                    $fenceChar = '';
+                    $fenceLength = 0;
+                }
+            } else {
+                $buffer .= $delimiter;
+            }
+            continue;
+        }
+
+        $line = $parts[$index];
+        if (!$fenced) {
+            $isOpeningFence = preg_match('/^[ \t]{0,3}(`{3,}|~{3,})([^\r\n]*)$/', $line, $fenceMatch) === 1
+                && !($fenceMatch[1][0] === '`' && strpos($fenceMatch[2], '`') !== false);
+            if ($isOpeningFence) {
+                $output .= $buffer;
+                $buffer = '';
+                $fenceBuffer = $line;
+                $fenced = true;
+                $closing = false;
+                $fenceChar = $fenceMatch[1][0];
+                $fenceLength = strlen($fenceMatch[1]);
+            } else {
+                $buffer .= $line;
+            }
+        } else {
+            $fenceBuffer .= $line;
+            $isClosingFence = preg_match('/^[ \t]{0,3}(`{3,}|~{3,})[ \t]*$/', $line, $fenceMatch) === 1
+                && $fenceMatch[1][0] === $fenceChar
+                && strlen($fenceMatch[1]) >= $fenceLength;
+            if ($isClosingFence) {
+                $closing = true;
+            }
+        }
+    }
+
+    if ($fenced) {
+        $blocks[] = $fenceBuffer;
+        $output .= '<!--slowcloud-fenced-code:' . (count($blocks) - 1) . '-->';
+    } else {
+        $output .= $buffer;
+    }
+
+    return [$output, $blocks];
+}
+
+function slowcloud_unmask_fenced_code(string $text, array $blocks): string
+{
+    foreach ($blocks as $id => $block) {
+        $text = str_replace('<!--slowcloud-fenced-code:' . $id . '-->', $block, $text);
+    }
+
+    return $text;
+}
+
+function slowcloud_compile_photos_markdown(string $text): array
+{
+    $text = (string) $text;
+    if (strpos($text, '[photos') === false && strpos($text, '[photo') === false) {
+        return [$text, []];
+    }
+
+    $photos = [];
+    $pattern = '/^[ \t]*\[photos((?:[ \t]+[a-z-]+="[^"\r\n]*")*)\][ \t]*(?:\r?\n)(.*?)^[ \t]*\[\/photos\][ \t]*$/ms';
+    $itemPattern = '/^[ \t]*\[photo((?:[ \t]+[a-z-]+="[^"\r\n]*")*)\][ \t]*$/m';
+
+    $source = preg_replace_callback($pattern, static function (array $matches) use (&$photos, $itemPattern): string {
+        $attributes = slowcloud_photos_attributes($matches[1]);
+        if ($attributes === null) {
+            return $matches[0];
+        }
+
+        $columns = slowcloud_photos_number($attributes, 'columns', 4, 1, 6);
+        $height = slowcloud_photos_number($attributes, 'height', 200, 40, 1200);
+        $gap = slowcloud_photos_number($attributes, 'gap', 12, 0, 64);
+        if ($columns === null || $height === null || $gap === null) {
+            return $matches[0];
+        }
+
+        $body = $matches[2];
+        preg_match_all($itemPattern, $body, $itemMatches, PREG_SET_ORDER);
+        if (!$itemMatches || trim((string) preg_replace($itemPattern, '', $body)) !== '') {
+            return $matches[0];
+        }
+
+        $items = '';
+        foreach ($itemMatches as $itemMatch) {
+            $item = slowcloud_photos_attributes($itemMatch[1]);
+            if ($item === null) {
+                return $matches[0];
+            }
+
+            $src = isset($item['src']) ? trim((string) $item['src']) : '';
+            if (!slowcloud_photos_url_is_valid($src)) {
+                return $matches[0];
+            }
+
+            $span = slowcloud_photos_number($item, 'span', 1, 1, $columns);
+            if ($span === null) {
+                return $matches[0];
+            }
+
+            $alt = isset($item['alt']) ? trim((string) $item['alt']) : '';
+            $items .= '<slowcloud-photo src="' . htmlspecialchars($src, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')
+                . '" alt="' . htmlspecialchars($alt, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')
+                . '" span="' . $span . '"></slowcloud-photo>';
+        }
+
+        $id = count($photos);
+        $photos[$id] = '<slowcloud-photos data-slowcloud-syntax="photos" columns="' . $columns
+            . '" height="' . $height . '" gap="' . $gap . '">' . $items . '</slowcloud-photos>';
+        return '<!--slowcloud-photos:' . $id . '-->';
+    }, $text);
+
+    return [$source ?? $text, $photos];
+}
+
 function slowcloud_compile_timeline_markdown(string $text): array
 {
     $text = (string) preg_replace_callback(
@@ -3091,10 +3282,16 @@ function slowcloud_compile_timeline_markdown(string $text): array
 
 function slowcloud_render_custom_markdown(?string $text): string
 {
-    [$source, $timelines] = slowcloud_compile_timeline_markdown((string) $text);
+    [$source, $fencedBlocks] = slowcloud_mask_fenced_code((string) $text);
+    [$source, $photos] = slowcloud_compile_photos_markdown($source);
+    [$source, $timelines] = slowcloud_compile_timeline_markdown($source);
+    $source = slowcloud_unmask_fenced_code($source, $fencedBlocks);
     $html = \Utils\Markdown::convert(slowcloud_prepare_custom_markdown($source));
     foreach ($timelines as $id => $timeline) {
         $html = str_replace('<!--slowcloud-timeline:' . $id . '-->', $timeline, $html);
+    }
+    foreach ($photos as $id => $photo) {
+        $html = str_replace('<!--slowcloud-photos:' . $id . '-->', $photo, $html);
     }
     return $html;
 }
@@ -3103,17 +3300,23 @@ function slowcloud_render_timeline_document(string $source): string
 {
     $source = html_entity_decode($source, ENT_QUOTES | ENT_HTML5, 'UTF-8');
     $source = str_replace(["\r\n", "\r", '<br>', '<br/>', '<br />'], ["\n", "\n", "\n", "\n", "\n"], $source);
+    [$source, $fencedBlocks] = slowcloud_mask_fenced_code($source);
+    [$source, $photos] = slowcloud_compile_photos_markdown($source);
     [$markdownSource, $timelines] = slowcloud_compile_timeline_markdown($source);
+    $markdownSource = slowcloud_unmask_fenced_code($markdownSource, $fencedBlocks);
     $html = \Utils\Markdown::convert(slowcloud_prepare_custom_markdown($markdownSource));
     foreach ($timelines as $id => $timeline) {
         $html = str_replace('<!--slowcloud-timeline:' . $id . '-->', $timeline, $html);
+    }
+    foreach ($photos as $id => $photo) {
+        $html = str_replace('<!--slowcloud-photos:' . $id . '-->', $photo, $html);
     }
     return slowcloud_render_custom_tags($html);
 }
 
 function slowcloud_render_custom_tags(string $html): string
 {
-    if ($html === '' || (strpos($html, 'slowcloud-task') === false && strpos($html, 'slowcloud-timeline') === false) || !class_exists('\DOMDocument')) {
+    if ($html === '' || (strpos($html, 'slowcloud-task') === false && strpos($html, 'slowcloud-timeline') === false && strpos($html, 'slowcloud-photos') === false) || !class_exists('\DOMDocument')) {
         return $html;
     }
 
@@ -3247,6 +3450,60 @@ function slowcloud_render_custom_tags(string $html): string
                 $previousLine = $line;
             }
             $timeline->parentNode->replaceChild($component, $timeline);
+        }
+    }
+
+    $photoGroups = $xpath->query('//*[@id="slowcloud-content-root"]//slowcloud-photos[@data-slowcloud-syntax="photos"]');
+    if ($photoGroups) {
+        foreach ($photoGroups as $photoGroup) {
+            if (!$photoGroup instanceof \DOMElement || !$photoGroup->parentNode) {
+                continue;
+            }
+
+            $columns = (int) $photoGroup->getAttribute('columns');
+            $columns = $columns >= 1 && $columns <= 6 ? $columns : 4;
+            $height = (int) $photoGroup->getAttribute('height');
+            $height = $height >= 40 && $height <= 1200 ? $height : 200;
+            $gap = (int) $photoGroup->getAttribute('gap');
+            $gap = $gap >= 0 && $gap <= 64 ? $gap : 12;
+            $mobileColumns = $columns > 1 ? 2 : 1;
+
+            $grid = $document->createElement('div');
+            $grid->setAttribute('class', 'slowcloud-photos');
+            $grid->setAttribute('style', '--slowcloud-photos-columns:' . $columns
+                . ';--slowcloud-photos-mobile-columns:' . $mobileColumns
+                . ';--slowcloud-photos-height:' . $height
+                . 'px;--slowcloud-photos-gap:' . $gap . 'px;');
+
+            foreach ($photoGroup->childNodes as $photo) {
+                if (!$photo instanceof \DOMElement || strtolower($photo->tagName) !== 'slowcloud-photo') {
+                    continue;
+                }
+
+                $src = trim((string) $photo->getAttribute('src'));
+                if (!slowcloud_photos_url_is_valid($src)) {
+                    continue;
+                }
+
+                $span = (int) $photo->getAttribute('span');
+                $span = $span >= 1 && $span <= $columns ? $span : 1;
+                $mobileSpan = min($span, $mobileColumns);
+                $entry = $document->createElement('div');
+                $entry->setAttribute('class', 'slowcloud-photos__item');
+                $entry->setAttribute('style', '--slowcloud-photo-span:' . $span
+                    . ';--slowcloud-photo-span-mobile:' . $mobileSpan . ';');
+
+                $image = $document->createElement('img');
+                $image->setAttribute('class', 'slowcloud-photos__image');
+                $image->setAttribute('src', $src);
+                $image->setAttribute('alt', (string) $photo->getAttribute('alt'));
+                $image->setAttribute('loading', 'lazy');
+                $image->setAttribute('decoding', 'async');
+                $entry->appendChild($image);
+                $grid->appendChild($entry);
+            }
+
+            $photoGroup->parentNode->replaceChild($grid, $photoGroup);
         }
     }
 

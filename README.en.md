@@ -82,6 +82,26 @@ Demo site: [https://slowcloud.cn](https://slowcloud.cn)
 - `Upload Image CDN URL`: CDN root such as `https://cdn.example.com`. It rewrites upload images and emoji image URLs.
 - `ICP Registration`, `Public Security Registration`: footer registration information.
 
+## Photo Grid
+
+Use `[photos]` in post content to build a photo grid. Each row defaults to 4 equal columns, each photo defaults to 1 column, and `span` lets a photo take more columns. All photos share a fixed row height and fill their cells with `cover` cropping.
+
+```text
+[photos columns="4" height="200" gap="12"]
+[photo src="/usr/uploads/2026/12/a.jpg" alt="Sunset by the sea"]
+[photo src="/usr/uploads/2026/12/b.jpg" alt="Old street" span="2"]
+[photo src="https://example.com/c.jpg" alt="Window seat"]
+[photo src="https://example.com/d.jpg" alt="Distant hills" span="3"]
+[/photos]
+```
+
+- `columns`: number of columns per row, default `4`, range `1`–`6`.
+- `height`: row height in px, default `200`, range `40`–`1200`.
+- `gap`: gap in px, default `12`, range `0`–`64`.
+- `span`: number of columns a single photo occupies, default `1`, and it cannot exceed `columns`. On mobile the grid collapses to 2 columns and clamps spans automatically.
+- `src` is the required image URL, supporting site-relative and `http` or `https` URLs. `alt` is the image description. Put each `[photo]` on its own line. Photos wrap in source order; when a span does not fit at the end of a row, the next photo starts a new row without reordering.
+- Photo grids have no captions. Invalid syntax is left as original text, and `[photos]` examples inside code fences are not parsed. The editor toolbar offers `Insert Photo Grid` as a template, and the split fullscreen preview renders the grid live.
+
 ## File And Directory Guide
 
 ```txt

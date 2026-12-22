@@ -59,6 +59,8 @@ const markdownMarkerClasses = {
     'slowcloud-cm-mark-task-done': Decoration.mark({class: 'slowcloud-cm-mark-task-done'})
 };
 
+const PREVIEW_DEBOUNCE_MS = 160;
+
 function markdownMarkerDecoration(name, source) {
     if (/^SetextHeading[1-6]$/.test(name)) {
         return markdownMarkerClasses['slowcloud-cm-heading-content'];
@@ -145,6 +147,8 @@ export function mountSlowcloudEditor(options) {
     const form = textarea.form;
     document.querySelectorAll('#wmd-preview').forEach(element => element.remove());
     let applyingPadding = false;
+    let previewTimer = null;
+    let pendingPreviewSource = '';
     const root = document.createElement('div');
     root.className = 'slowcloud-cm-editor';
     root.innerHTML = '<div class="slowcloud-cm-toolbar" role="toolbar"></div>'
@@ -312,6 +316,152 @@ export function mountSlowcloudEditor(options) {
         return {source: compiled, timelines};
     }
 
+    function photoNumber(attributes, name, fallback, min, max) {
+        if (!Object.prototype.hasOwnProperty.call(attributes, name)) return fallback;
+        if (!/^\d+$/.test(attributes[name])) return null;
+        const number = Number(attributes[name]);
+        return number >= min && number <= max ? number : null;
+    }
+
+    function photoUrlIsValid(url) {
+        return url.length > 0
+            && url.length <= 2048
+            && !/[\x00-\x1F\x7F]/.test(url)
+            && (!/^[a-z][a-z0-9+.-]*:/i.test(url) || /^https?:/i.test(url));
+    }
+
+    function escapeCustomAttribute(value) {
+        return String(value)
+            .replace(/&/g, '&amp;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+    }
+
+    function maskFencedCode(source) {
+        if (!source.includes('```') && !source.includes('~~~')) {
+            return {source, blocks: []};
+        }
+
+        const parts = source.split(/(\r\n|\r|\n)/);
+        const blocks = [];
+        let output = '';
+        let buffer = '';
+        let fenceBuffer = '';
+        let fenced = false;
+        let closing = false;
+        let fenceChar = '';
+        let fenceLength = 0;
+
+        for (let index = 0; index < parts.length; index += 1) {
+            if (index % 2 === 1) {
+                const delimiter = parts[index];
+                if (fenced) {
+                    fenceBuffer += delimiter;
+                    if (closing) {
+                        blocks.push(fenceBuffer);
+                        output += '<!--slowcloud-fenced-code:' + (blocks.length - 1) + '-->' + delimiter;
+                        fenceBuffer = '';
+                        fenced = false;
+                        closing = false;
+                        fenceChar = '';
+                        fenceLength = 0;
+                    }
+                } else {
+                    buffer += delimiter;
+                }
+                continue;
+            }
+
+            const line = parts[index];
+            if (!fenced) {
+                const fenceMatch = line.match(/^[ \t]{0,3}(`{3,}|~{3,})([^\r\n]*)$/);
+                const isOpeningFence = Boolean(fenceMatch)
+                    && !(fenceMatch[1][0] === '`' && fenceMatch[2].includes('`'));
+                if (isOpeningFence) {
+                    output += buffer;
+                    buffer = '';
+                    fenceBuffer = line;
+                    fenced = true;
+                    closing = false;
+                    fenceChar = fenceMatch[1][0];
+                    fenceLength = fenceMatch[1].length;
+                } else {
+                    buffer += line;
+                }
+            } else {
+                fenceBuffer += line;
+                const fenceMatch = line.match(/^[ \t]{0,3}(`{3,}|~{3,})[ \t]*$/);
+                if (fenceMatch && fenceMatch[1][0] === fenceChar && fenceMatch[1].length >= fenceLength) {
+                    closing = true;
+                }
+            }
+        }
+
+        if (fenced) {
+            blocks.push(fenceBuffer);
+            output += '<!--slowcloud-fenced-code:' + (blocks.length - 1) + '-->';
+        } else {
+            output += buffer;
+        }
+
+        return {source: output, blocks};
+    }
+
+    function unmaskFencedCode(source, blocks) {
+        blocks.forEach((block, id) => {
+            source = source.replace('<!--slowcloud-fenced-code:' + id + '-->', block);
+        });
+        return source;
+    }
+
+    function compilePhotos(source) {
+        const photos = [];
+        if (!source.includes('[photos') && !source.includes('[photo')) {
+            return {source, photos};
+        }
+
+        const blockPattern = /^[ \t]*\[photos((?:[ \t]+[a-z-]+="[^"\r\n]*")*)\][ \t]*(?:\r?\n)(.*?)^[ \t]*\[\/photos\][ \t]*$/gms;
+        const itemPattern = /^[ \t]*\[photo((?:[ \t]+[a-z-]+="[^"\r\n]*")*)\][ \t]*$/gm;
+        const compiled = source.replace(blockPattern, (block, attributeSource, body) => {
+            const attributes = timelineAttributes(attributeSource);
+            if (!attributes) return block;
+
+            const columns = photoNumber(attributes, 'columns', 4, 1, 6);
+            const height = photoNumber(attributes, 'height', 200, 40, 1200);
+            const gap = photoNumber(attributes, 'gap', 12, 0, 64);
+            if (columns === null || height === null || gap === null) return block;
+
+            const matches = [...body.matchAll(itemPattern)];
+            if (!matches.length || body.replace(itemPattern, '').trim() !== '') return block;
+
+            const items = [];
+            for (const match of matches) {
+                const item = timelineAttributes(match[1]);
+                if (!item) return block;
+
+                const src = typeof item.src === 'string' ? item.src.trim() : '';
+                if (!photoUrlIsValid(src)) return block;
+
+                const span = photoNumber(item, 'span', 1, 1, columns);
+                if (span === null) return block;
+
+                const alt = typeof item.alt === 'string' ? item.alt.trim() : '';
+                items.push('<slowcloud-photo src="' + escapeCustomAttribute(src)
+                    + '" alt="' + escapeCustomAttribute(alt)
+                    + '" span="' + span + '"></slowcloud-photo>');
+            }
+
+            const id = photos.length;
+            photos.push('<slowcloud-photos data-slowcloud-syntax="photos" columns="' + columns
+                + '" height="' + height + '" gap="' + gap + '">' + items.join('') + '</slowcloud-photos>');
+            return '<!--slowcloud-photos:' + id + '-->';
+        });
+
+        return {source: compiled, photos};
+    }
+
     function prepareCustomMarkdown(source) {
         let fenced = false;
 
@@ -402,6 +552,44 @@ export function mountSlowcloudEditor(options) {
                 previousLine = line;
             });
             timeline.replaceWith(component);
+        });
+
+        container.querySelectorAll('slowcloud-photos[data-slowcloud-syntax="photos"]').forEach(photoGroup => {
+            let columns = Number.parseInt(photoGroup.getAttribute('columns') || '', 10);
+            if (!Number.isInteger(columns) || columns < 1 || columns > 6) columns = 4;
+            let height = Number.parseInt(photoGroup.getAttribute('height') || '', 10);
+            if (!Number.isInteger(height) || height < 40 || height > 1200) height = 200;
+            let gap = Number.parseInt(photoGroup.getAttribute('gap') || '', 10);
+            if (!Number.isInteger(gap) || gap < 0 || gap > 64) gap = 12;
+            const mobileColumns = columns > 1 ? 2 : 1;
+            const grid = document.createElement('div');
+            grid.className = 'slowcloud-photos';
+            grid.style.setProperty('--slowcloud-photos-columns', String(columns));
+            grid.style.setProperty('--slowcloud-photos-mobile-columns', String(mobileColumns));
+            grid.style.setProperty('--slowcloud-photos-height', height + 'px');
+            grid.style.setProperty('--slowcloud-photos-gap', gap + 'px');
+
+            [...photoGroup.children].filter(child => child.tagName === 'SLOWCLOUD-PHOTO').forEach(photo => {
+                const src = (photo.getAttribute('src') || '').trim();
+                if (!photoUrlIsValid(src)) return;
+                let span = Number.parseInt(photo.getAttribute('span') || '', 10);
+                if (!Number.isInteger(span) || span < 1 || span > columns) span = 1;
+                const mobileSpan = Math.min(span, mobileColumns);
+                const entry = document.createElement('div');
+                const image = document.createElement('img');
+                entry.className = 'slowcloud-photos__item';
+                entry.style.setProperty('--slowcloud-photo-span', String(span));
+                entry.style.setProperty('--slowcloud-photo-span-mobile', String(mobileSpan));
+                image.className = 'slowcloud-photos__image';
+                image.setAttribute('src', src);
+                image.setAttribute('alt', photo.getAttribute('alt') || '');
+                image.setAttribute('loading', 'lazy');
+                image.setAttribute('decoding', 'async');
+                entry.appendChild(image);
+                grid.appendChild(entry);
+            });
+
+            photoGroup.replaceWith(grid);
         });
 
         alignTimelines(container);
@@ -501,7 +689,7 @@ export function mountSlowcloudEditor(options) {
                 }
 
                 applyingPadding = false;
-                renderPreview(source);
+                schedulePreview(source);
                 updateCount(source);
                 requestAnimationFrame(ensureVisibleLines);
             })
@@ -533,14 +721,24 @@ export function mountSlowcloudEditor(options) {
     }
 
     function renderPreview(source) {
+        window.clearTimeout(previewTimer);
+        previewTimer = null;
+        pendingPreviewSource = source;
+
         if (!window.HyperDown) return;
         const converter = new window.HyperDown();
         converter.enableHtml(true);
         converter.enableLine(true);
-        const timeline = compileTimelines(source, content => converter.makeHtml(prepareCustomMarkdown(content)));
-        let html = converter.makeHtml(prepareCustomMarkdown(timeline.source));
+        const fenced = maskFencedCode(source);
+        const photos = compilePhotos(fenced.source);
+        const timeline = compileTimelines(photos.source, content => converter.makeHtml(prepareCustomMarkdown(content)));
+        const markdownSource = unmaskFencedCode(timeline.source, fenced.blocks);
+        let html = converter.makeHtml(prepareCustomMarkdown(markdownSource));
         timeline.timelines.forEach((component, id) => {
             html = html.replace('<!--slowcloud-timeline:' + id + '-->', component);
+        });
+        photos.photos.forEach((component, id) => {
+            html = html.replace('<!--slowcloud-photos:' + id + '-->', component);
         });
         const rendered = document.createElement('div');
         rendered.innerHTML = html;
@@ -551,6 +749,14 @@ export function mountSlowcloudEditor(options) {
         preview.innerHTML = html;
         requestAnimationFrame(() => requestAnimationFrame(() => alignTimelines(preview)));
         preview.dispatchEvent(new CustomEvent('slowcloud:preview-refresh', {bubbles: true}));
+    }
+
+    function schedulePreview(source) {
+        pendingPreviewSource = source;
+        window.clearTimeout(previewTimer);
+        previewTimer = window.setTimeout(() => {
+            renderPreview(pendingPreviewSource);
+        }, PREVIEW_DEBOUNCE_MS);
     }
 
     function insert(before, after, fallback) {
@@ -612,6 +818,7 @@ export function mountSlowcloudEditor(options) {
         redo: '<path d="m15 8 4 4-4 4M19 12h-8a5 5 0 0 0-5 5"/>',
         splitPane: '<rect x="4" y="5" width="16" height="14" rx="1.5"/><path d="M12 5v14M8.5 9v6M15.5 9v6"/>',
         timeline: '<path d="M7 3v18M12 6h9M12 12h11M12 18h8"/><circle cx="7" cy="8" r="2.4"/><circle cx="7" cy="16" r="2.4"/>',
+        photos: '<rect x="3" y="4.5" width="4.5" height="6" rx="1"/><rect x="9.75" y="4.5" width="4.5" height="6" rx="1"/><rect x="16.5" y="4.5" width="4.5" height="6" rx="1"/><rect x="3" y="13.5" width="11.25" height="6" rx="1"/><rect x="16.5" y="13.5" width="4.5" height="6" rx="1"/>',
         attachment: '<path d="m18.5 11.5-7.8 7.8a4 4 0 0 1-5.7-5.7l8.1-8.1a2.75 2.75 0 0 1 3.9 3.9L9 17.4a1.5 1.5 0 0 1-2.1-2.1l7.4-7.4"/>'
     };
 
@@ -690,6 +897,7 @@ export function mountSlowcloudEditor(options) {
         ['hr', '分割线', 'horizontalRule', () => insert('---\n', '', '')],
         ['more', '插入空行', 'lineBreak', () => insert('<br>', '', '')],
         ['timeline', '插入时光轴', 'timeline', () => timelineDialog.showModal()],
+        ['photos', '插入图集', 'photos', () => insert('', '', '[photos columns="4" height="200" gap="12"]\n[photo src="https://" alt="图片 1" span="2"]\n[photo src="https://" alt="图片 2"]\n[photo src="https://" alt="图片 3"]\n[/photos]')],
         ['undo', '撤销', 'undo', () => { undo(view); view.focus(); }],
         ['redo', '重做', 'redo', () => { redo(view); view.focus(); }],
         ['fullscreen', '分栏全屏', 'splitPane', null]
