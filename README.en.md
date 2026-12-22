@@ -102,6 +102,27 @@ Use `[photos]` in post content to build a photo grid. Each row defaults to 4 equ
 - `src` is the required image URL, supporting site-relative and `http` or `https` URLs. `alt` is the image description. Put each `[photo]` on its own line. Photos wrap in source order; when a span does not fit at the end of a row, the next photo starts a new row without reordering.
 - Photo grids have no captions. Invalid syntax is left as original text, and `[photos]` examples inside code fences are not parsed. The editor toolbar offers `Insert Photo Grid` as a template, and the split fullscreen preview renders the grid live.
 
+## Centered Heading
+
+Use `[heading]` in post content to add a centered heading with a vertically centered gray line on each side. `level` selects the H1–H6 font size and defaults to `2`.
+
+```text
+[heading level="2"]Heading text[/heading]
+```
+
+The title text can also be placed on its own line:
+
+```text
+[heading level="3"]
+Heading text
+[/heading]
+```
+
+- `level`: `1`–`6`, default `2`; renders the matching `h1`–`h6` tag and uses the theme font size.
+- The title content supports inline Markdown such as bold, links, and inline code, but must stay in a single paragraph.
+- The heading is included in the article table of contents (H2–H4) just like a regular heading.
+- Invalid syntax is left as original text, and `[heading]` examples inside code fences are not parsed. The editor toolbar offers `Insert Centered Heading` and lets you choose H1–H6.
+
 ## File And Directory Guide
 
 ```txt

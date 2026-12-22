@@ -157,6 +157,28 @@
     font-size: .92rem;
 }
 
+.slowcloud-heading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(10px, 2vw, 22px);
+    text-align: center;
+}
+
+.slowcloud-heading::before,
+.slowcloud-heading::after {
+    flex: 0 0 clamp(24px, 8vw, 72px);
+    height: 1px;
+    border-radius: 999px;
+    background: var(--slowcloud-muted, #6d7b8f);
+    content: "";
+    opacity: .42;
+}
+
+.slowcloud-heading__text {
+    min-width: 0;
+}
+
 .slowcloud-entry-content a,
 .slowcloud-editor-preview a {
     color: var(--slowcloud-accent-deep, #507fb7);

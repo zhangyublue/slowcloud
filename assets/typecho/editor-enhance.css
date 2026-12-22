@@ -499,6 +499,12 @@ html[data-slowcloud-editor-theme="dark"] #wmd-preview.slowcloud-editor-preview .
     color: #245D76;
 }
 
+.slowcloud-cm-heading-dialog .slowcloud-cm-heading-levels {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+}
+
 .slowcloud-cm-heading-menu .slowcloud-cm-command[data-tooltip]::after {
     top: calc(100% + 5px);
     bottom: auto;

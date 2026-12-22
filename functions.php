@@ -3011,7 +3011,7 @@ function slowcloud_clone_timeline_icon(\DOMDocument $document, \DOMElement $sour
     return $result;
 }
 
-function slowcloud_photos_attributes(string $source): ?array
+function slowcloud_component_attributes(string $source): ?array
 {
     $attributes = [];
     $offset = 0;
@@ -3027,7 +3027,7 @@ function slowcloud_photos_attributes(string $source): ?array
     return $attributes;
 }
 
-function slowcloud_photos_number(array $attributes, string $name, int $default, int $min, int $max): ?int
+function slowcloud_component_number(array $attributes, string $name, int $default, int $min, int $max): ?int
 {
     if (!array_key_exists($name, $attributes)) {
         return $default;
@@ -3152,14 +3152,14 @@ function slowcloud_compile_photos_markdown(string $text): array
     $itemPattern = '/^[ \t]*\[photo((?:[ \t]+[a-z-]+="[^"\r\n]*")*)\][ \t]*$/m';
 
     $source = preg_replace_callback($pattern, static function (array $matches) use (&$photos, $itemPattern): string {
-        $attributes = slowcloud_photos_attributes($matches[1]);
+        $attributes = slowcloud_component_attributes($matches[1]);
         if ($attributes === null) {
             return $matches[0];
         }
 
-        $columns = slowcloud_photos_number($attributes, 'columns', 4, 1, 6);
-        $height = slowcloud_photos_number($attributes, 'height', 200, 40, 1200);
-        $gap = slowcloud_photos_number($attributes, 'gap', 12, 0, 64);
+        $columns = slowcloud_component_number($attributes, 'columns', 4, 1, 6);
+        $height = slowcloud_component_number($attributes, 'height', 200, 40, 1200);
+        $gap = slowcloud_component_number($attributes, 'gap', 12, 0, 64);
         if ($columns === null || $height === null || $gap === null) {
             return $matches[0];
         }
@@ -3172,7 +3172,7 @@ function slowcloud_compile_photos_markdown(string $text): array
 
         $items = '';
         foreach ($itemMatches as $itemMatch) {
-            $item = slowcloud_photos_attributes($itemMatch[1]);
+            $item = slowcloud_component_attributes($itemMatch[1]);
             if ($item === null) {
                 return $matches[0];
             }
@@ -3182,7 +3182,7 @@ function slowcloud_compile_photos_markdown(string $text): array
                 return $matches[0];
             }
 
-            $span = slowcloud_photos_number($item, 'span', 1, 1, $columns);
+            $span = slowcloud_component_number($item, 'span', 1, 1, $columns);
             if ($span === null) {
                 return $matches[0];
             }
@@ -3200,6 +3200,92 @@ function slowcloud_compile_photos_markdown(string $text): array
     }, $text);
 
     return [$source ?? $text, $photos];
+}
+
+function slowcloud_render_heading_inline_markdown(string $source): ?string
+{
+    $html = \Utils\Markdown::convert(slowcloud_prepare_custom_markdown($source));
+    if (trim($html) === '' || !class_exists('\DOMDocument')) {
+        return null;
+    }
+
+    $document = new \DOMDocument('1.0', 'UTF-8');
+    $previous = libxml_use_internal_errors(true);
+    $loaded = $document->loadHTML('<?xml encoding="UTF-8"><div id="slowcloud-heading-inline-root">' . $html . '</div>', LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD);
+    libxml_clear_errors();
+    libxml_use_internal_errors($previous);
+    $root = $loaded ? $document->getElementById('slowcloud-heading-inline-root') : null;
+    if (!$root) {
+        return null;
+    }
+
+    $paragraph = null;
+    foreach ($root->childNodes as $child) {
+        if ($child instanceof \DOMElement) {
+            if ($paragraph !== null || strtolower($child->tagName) !== 'p') {
+                return null;
+            }
+            $paragraph = $child;
+        } elseif ($child instanceof \DOMText && trim($child->nodeValue) !== '') {
+            return null;
+        }
+    }
+    if (!$paragraph) {
+        return null;
+    }
+
+    $blockTags = [
+        'address', 'article', 'aside', 'blockquote', 'div', 'dl', 'fieldset',
+        'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5',
+        'h6', 'header', 'hr', 'main', 'nav', 'ol', 'p', 'pre', 'section', 'table', 'ul',
+    ];
+    $xpath = new \DOMXPath($document);
+    foreach ($xpath->query('.//*', $paragraph) as $descendant) {
+        if ($descendant instanceof \DOMElement && in_array(strtolower($descendant->tagName), $blockTags, true)) {
+            return null;
+        }
+    }
+
+    $inline = '';
+    foreach ($paragraph->childNodes as $child) {
+        $inline .= $document->saveHTML($child);
+    }
+
+    return $inline !== '' ? $inline : null;
+}
+
+function slowcloud_compile_headings_markdown(string $text): array
+{
+    $text = (string) $text;
+    if (strpos($text, '[heading') === false) {
+        return [$text, []];
+    }
+
+    $headings = [];
+    $pattern = '/^[ \t]*\[heading((?:[ \t]+[a-z-]+="[^"\r\n]*")*)\][ \t]*(.*?)[ \t]*\[\/heading\][ \t]*$/ms';
+    $source = preg_replace_callback($pattern, static function (array $matches) use (&$headings): string {
+        $attributes = slowcloud_component_attributes($matches[1]);
+        if ($attributes === null) {
+            return $matches[0];
+        }
+
+        $level = slowcloud_component_number($attributes, 'level', 2, 1, 6);
+        $headingSource = trim((string) $matches[2]);
+        if ($level === null || $headingSource === '') {
+            return $matches[0];
+        }
+
+        $inline = slowcloud_render_heading_inline_markdown($headingSource);
+        if ($inline === null) {
+            return $matches[0];
+        }
+
+        $id = count($headings);
+        $headings[$id] = '<slowcloud-heading data-slowcloud-syntax="heading" level="' . $level . '">' . $inline . '</slowcloud-heading>';
+        return '<!--slowcloud-heading:' . $id . '-->';
+    }, $text);
+
+    return [$source ?? $text, $headings];
 }
 
 function slowcloud_compile_timeline_markdown(string $text): array
@@ -3283,6 +3369,7 @@ function slowcloud_compile_timeline_markdown(string $text): array
 function slowcloud_render_custom_markdown(?string $text): string
 {
     [$source, $fencedBlocks] = slowcloud_mask_fenced_code((string) $text);
+    [$source, $headings] = slowcloud_compile_headings_markdown($source);
     [$source, $photos] = slowcloud_compile_photos_markdown($source);
     [$source, $timelines] = slowcloud_compile_timeline_markdown($source);
     $source = slowcloud_unmask_fenced_code($source, $fencedBlocks);
@@ -3293,6 +3380,9 @@ function slowcloud_render_custom_markdown(?string $text): string
     foreach ($photos as $id => $photo) {
         $html = str_replace('<!--slowcloud-photos:' . $id . '-->', $photo, $html);
     }
+    foreach ($headings as $id => $heading) {
+        $html = str_replace('<!--slowcloud-heading:' . $id . '-->', $heading, $html);
+    }
     return $html;
 }
 
@@ -3301,6 +3391,7 @@ function slowcloud_render_timeline_document(string $source): string
     $source = html_entity_decode($source, ENT_QUOTES | ENT_HTML5, 'UTF-8');
     $source = str_replace(["\r\n", "\r", '<br>', '<br/>', '<br />'], ["\n", "\n", "\n", "\n", "\n"], $source);
     [$source, $fencedBlocks] = slowcloud_mask_fenced_code($source);
+    [$source, $headings] = slowcloud_compile_headings_markdown($source);
     [$source, $photos] = slowcloud_compile_photos_markdown($source);
     [$markdownSource, $timelines] = slowcloud_compile_timeline_markdown($source);
     $markdownSource = slowcloud_unmask_fenced_code($markdownSource, $fencedBlocks);
@@ -3311,12 +3402,15 @@ function slowcloud_render_timeline_document(string $source): string
     foreach ($photos as $id => $photo) {
         $html = str_replace('<!--slowcloud-photos:' . $id . '-->', $photo, $html);
     }
+    foreach ($headings as $id => $heading) {
+        $html = str_replace('<!--slowcloud-heading:' . $id . '-->', $heading, $html);
+    }
     return slowcloud_render_custom_tags($html);
 }
 
 function slowcloud_render_custom_tags(string $html): string
 {
-    if ($html === '' || (strpos($html, 'slowcloud-task') === false && strpos($html, 'slowcloud-timeline') === false && strpos($html, 'slowcloud-photos') === false) || !class_exists('\DOMDocument')) {
+    if ($html === '' || (strpos($html, 'slowcloud-task') === false && strpos($html, 'slowcloud-timeline') === false && strpos($html, 'slowcloud-photos') === false && strpos($html, 'slowcloud-heading') === false) || !class_exists('\DOMDocument')) {
         return $html;
     }
 
@@ -3504,6 +3598,27 @@ function slowcloud_render_custom_tags(string $html): string
             }
 
             $photoGroup->parentNode->replaceChild($grid, $photoGroup);
+        }
+    }
+
+    $headingElements = $xpath->query('//*[@id="slowcloud-content-root"]//slowcloud-heading[@data-slowcloud-syntax="heading"]');
+    if ($headingElements) {
+        foreach ($headingElements as $heading) {
+            if (!$heading instanceof \DOMElement || !$heading->parentNode) {
+                continue;
+            }
+
+            $level = (int) $heading->getAttribute('level');
+            $level = $level >= 1 && $level <= 6 ? $level : 2;
+            $element = $document->createElement('h' . $level);
+            $element->setAttribute('class', 'slowcloud-heading');
+            $text = $document->createElement('span');
+            $text->setAttribute('class', 'slowcloud-heading__text');
+            while ($heading->firstChild) {
+                $text->appendChild($heading->firstChild);
+            }
+            $element->appendChild($text);
+            $heading->parentNode->replaceChild($element, $heading);
         }
     }
 
