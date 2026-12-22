@@ -1436,6 +1436,74 @@ img {
     pointer-events: auto;
 }
 
+.slowcloud-image-lightbox:focus {
+    outline: none;
+}
+
+.slowcloud-image-lightbox__nav {
+    position: absolute;
+    top: 50%;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    border-radius: 50%;
+    background: rgba(15, 24, 38, 0.58);
+    color: rgba(255, 255, 255, 0.9);
+    font-size: 1.15rem;
+    line-height: 1;
+    cursor: pointer;
+    transform: translateY(-50%);
+    transition: background var(--slowcloud-motion-fast), border-color var(--slowcloud-motion-fast), color var(--slowcloud-motion-fast);
+    appearance: none;
+    -webkit-appearance: none;
+}
+
+.slowcloud-image-lightbox__nav[hidden] {
+    display: none;
+}
+
+.slowcloud-image-lightbox__nav--prev {
+    left: clamp(12px, 3vw, 32px);
+}
+
+.slowcloud-image-lightbox__nav--next {
+    right: clamp(12px, 3vw, 32px);
+}
+
+.slowcloud-image-lightbox__nav:hover,
+.slowcloud-image-lightbox__nav:focus-visible {
+    border-color: rgba(255, 255, 255, 0.58);
+    background: rgba(255, 255, 255, 0.18);
+    color: #ffffff;
+}
+
+.slowcloud-image-lightbox__nav:focus-visible {
+    outline: 2px solid rgba(255, 255, 255, 0.72);
+    outline-offset: 3px;
+}
+
+.slowcloud-image-lightbox__counter {
+    position: absolute;
+    top: 18px;
+    left: 50%;
+    z-index: 1;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(15, 24, 38, 0.58);
+    color: rgba(255, 255, 255, 0.86);
+    font-size: 0.84rem;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.4;
+    letter-spacing: 0.02em;
+    pointer-events: none;
+    transform: translateX(-50%);
+}
+
 .slowcloud-image-lightbox__figure {
     position: relative;
     display: flex;
@@ -1463,6 +1531,26 @@ img {
     font-size: 0.9rem;
     line-height: 1.6;
     text-align: center;
+}
+
+@media (max-width: 640px) {
+    .slowcloud-image-lightbox__nav {
+        width: 38px;
+        height: 38px;
+        font-size: 1rem;
+    }
+
+    .slowcloud-image-lightbox__nav--prev {
+        left: 10px;
+    }
+
+    .slowcloud-image-lightbox__nav--next {
+        right: 10px;
+    }
+
+    .slowcloud-image-lightbox__counter {
+        top: 12px;
+    }
 }
 
 .slowcloud-article-header {

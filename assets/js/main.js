@@ -330,30 +330,84 @@
     const articleDetail = document.querySelector('.slowcloud-article-detail');
     const articleImages = articleDetail
         ? Array.from(articleDetail.querySelectorAll('.slowcloud-article-poster-detail, .slowcloud-entry-content img:not(.slowcloud-owo-image)'))
+            .filter((image) => !image.closest('a') && (image.currentSrc || image.src))
         : [];
 
     if (articleImages.length > 0) {
         let lightboxCleanupTimer = 0;
+        let currentImageIndex = 0;
+        let lastLightboxTrigger = null;
+        const hasMultipleImages = articleImages.length > 1;
         const lightbox = document.createElement('div');
         lightbox.className = 'slowcloud-image-lightbox';
         lightbox.setAttribute('role', 'dialog');
         lightbox.setAttribute('aria-modal', 'true');
+        lightbox.setAttribute('tabindex', '-1');
         lightbox.setAttribute('aria-label', '图片预览');
         lightbox.innerHTML = [
+            '<button type="button" class="slowcloud-image-lightbox__nav slowcloud-image-lightbox__nav--prev" aria-label="上一张图片" hidden>',
+            '<span class="iconfont icon-slowcloudarrow-left" aria-hidden="true"></span>',
+            '</button>',
+            '<div class="slowcloud-image-lightbox__counter" role="status" aria-live="polite" hidden></div>',
             '<figure class="slowcloud-image-lightbox__figure">',
             '<img class="slowcloud-image-lightbox__image" alt="">',
             '<figcaption class="slowcloud-image-lightbox__caption" hidden></figcaption>',
-            '</figure>'
+            '</figure>',
+            '<button type="button" class="slowcloud-image-lightbox__nav slowcloud-image-lightbox__nav--next" aria-label="下一张图片" hidden>',
+            '<span class="iconfont icon-slowcloudarrow-right" aria-hidden="true"></span>',
+            '</button>'
         ].join('');
         document.body.appendChild(lightbox);
 
         const previewImage = lightbox.querySelector('.slowcloud-image-lightbox__image');
         const caption = lightbox.querySelector('.slowcloud-image-lightbox__caption');
+        const previousButton = lightbox.querySelector('.slowcloud-image-lightbox__nav--prev');
+        const nextButton = lightbox.querySelector('.slowcloud-image-lightbox__nav--next');
+        const counter = lightbox.querySelector('.slowcloud-image-lightbox__counter');
+        if (hasMultipleImages) {
+            previousButton.hidden = false;
+            nextButton.hidden = false;
+            counter.hidden = false;
+        }
+
+        const showLightboxImage = (index) => {
+            const image = articleImages[index];
+            if (!image) {
+                return false;
+            }
+
+            const source = image.currentSrc || image.src;
+            if (!source) {
+                return false;
+            }
+
+            currentImageIndex = index;
+            const alt = image.getAttribute('alt') || '';
+            previewImage.src = source;
+            previewImage.alt = alt;
+            caption.textContent = alt;
+            caption.hidden = alt.trim() === '';
+            if (hasMultipleImages) {
+                counter.textContent = `${index + 1} / ${articleImages.length}`;
+            }
+            return true;
+        };
+
+        const stepLightboxImage = (step) => {
+            if (!hasMultipleImages || !lightbox.classList.contains('is-active')) {
+                return;
+            }
+
+            showLightboxImage((currentImageIndex + step + articleImages.length) % articleImages.length);
+        };
 
         const closeLightbox = () => {
             window.clearTimeout(lightboxCleanupTimer);
             lightbox.classList.remove('is-active');
             body.classList.remove('slowcloud-lightbox-open');
+            if (lastLightboxTrigger && typeof lastLightboxTrigger.focus === 'function') {
+                lastLightboxTrigger.focus({preventScroll: true});
+            }
             lightboxCleanupTimer = window.setTimeout(() => {
                 if (lightbox.classList.contains('is-active')) {
                     return;
@@ -363,30 +417,27 @@
                 previewImage.alt = '';
                 caption.textContent = '';
                 caption.hidden = true;
+                lastLightboxTrigger = null;
             }, 220);
         };
 
         const openLightbox = (image) => {
-            const source = image.currentSrc || image.src;
-            if (!source) {
+            const index = articleImages.indexOf(image);
+            if (index < 0) {
                 return;
             }
 
             window.clearTimeout(lightboxCleanupTimer);
-            const alt = image.getAttribute('alt') || '';
-            previewImage.src = source;
-            previewImage.alt = alt;
-            caption.textContent = alt;
-            caption.hidden = alt.trim() === '';
+            if (!showLightboxImage(index)) {
+                return;
+            }
+            lastLightboxTrigger = image;
             body.classList.add('slowcloud-lightbox-open');
             lightbox.classList.add('is-active');
+            lightbox.focus({preventScroll: true});
         };
 
         articleImages.forEach((image) => {
-            if (image.closest('a')) {
-                return;
-            }
-
             image.classList.add('slowcloud-lightbox-image');
             image.setAttribute('tabindex', '0');
             image.setAttribute('role', 'button');
@@ -406,11 +457,34 @@
             });
         });
 
+        previousButton.addEventListener('click', (event) => {
+            event.stopPropagation();
+            stepLightboxImage(-1);
+        });
+        nextButton.addEventListener('click', (event) => {
+            event.stopPropagation();
+            stepLightboxImage(1);
+        });
+
         lightbox.addEventListener('click', closeLightbox);
 
         document.addEventListener('keydown', (event) => {
-            if (event.key === 'Escape' && lightbox.classList.contains('is-active')) {
+            if (!lightbox.classList.contains('is-active')) {
+                return;
+            }
+
+            if (event.key === 'Escape') {
                 closeLightbox();
+                return;
+            }
+
+            if (!hasMultipleImages || event.altKey || event.ctrlKey || event.metaKey) {
+                return;
+            }
+
+            if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+                event.preventDefault();
+                stepLightboxImage(event.key === 'ArrowLeft' ? -1 : 1);
             }
         });
     }
