@@ -36,6 +36,7 @@ Demo site: [https://slowcloud.cn](https://slowcloud.cn)
 - Added custom entry and social platform configuration. Multiple links can be configured in the admin panel with a name, SVG icon, and target URL.
 - Improved tag cloud and post tag display with `#` prefixes and tag counts. Code blocks now include a copy button.
 - Added version query strings for theme assets, and improved editor preview, TOC preview, code block insertion, and draft custom-field saving.
+- Attachment items in the editor now show image thumbnails or file icons plus a Copy URL button, including newly uploaded attachments.
 
 ### V1.0.0
 
