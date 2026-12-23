@@ -192,6 +192,7 @@ slowcloud/
 
 - To use the timeline, create a standalone page and select the `Timeline Page` template.
 - To view PV, UV, IP, and recent visit records in the admin area, enable the `SlowcloudStatistics` plugin and open the `Slowcloud Statistics` panel.
+- The editor's word counter counts non-whitespace characters in the rendered preview text only, excluding Markdown syntax, shortcode attributes, whitespace, and editor-added interface text.
 
 ## Acknowledgements
 

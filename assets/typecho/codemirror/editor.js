@@ -165,8 +165,8 @@ export function mountSlowcloudEditor(options) {
     counter.className = 'slowcloud-cm-count';
     let previousBodyOverflow = '';
 
-    function updateCount(source) {
-        counter.textContent = '字数 ' + source.replace(/\s/g, '').length;
+    function updateCount() {
+        counter.textContent = '字数 ' + preview.textContent.replace(/\s/g, '').length;
     }
 
     function contentForSave(source) {
@@ -755,7 +755,6 @@ export function mountSlowcloudEditor(options) {
 
                 applyingPadding = false;
                 schedulePreview(source);
-                updateCount(source);
                 requestAnimationFrame(ensureVisibleLines);
             })
         ]
@@ -816,6 +815,7 @@ export function mountSlowcloudEditor(options) {
 
         if (window.DOMPurify) html = window.DOMPurify.sanitize(html, {USE_PROFILES: {html: true, svg: true}});
         preview.innerHTML = html;
+        updateCount();
         requestAnimationFrame(() => requestAnimationFrame(() => alignTimelines(preview)));
         preview.dispatchEvent(new CustomEvent('slowcloud:preview-refresh', {bubbles: true}));
     }
@@ -1118,7 +1118,6 @@ export function mountSlowcloudEditor(options) {
         document.addEventListener('mousemove', move); document.addEventListener('mouseup', stop);
     });
     renderPreview(textarea.value);
-    updateCount(textarea.value);
     preview.addEventListener('load', () => alignTimelines(preview), true);
     requestAnimationFrame(ensureVisibleLines);
     window.addEventListener('resize', () => {
