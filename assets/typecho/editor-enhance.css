@@ -505,6 +505,45 @@ html[data-slowcloud-editor-theme="dark"] #wmd-preview.slowcloud-editor-preview .
     gap: 8px;
 }
 
+.slowcloud-cm-heading-color {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    color: #334155;
+    font-size: 13px;
+}
+
+.slowcloud-cm-heading-color input[type="color"] {
+    width: 42px;
+    height: 30px;
+    padding: 2px;
+    border: 1px solid #D9D9D6;
+    border-radius: 3px;
+    background: #FFF;
+    cursor: pointer;
+}
+
+.slowcloud-cm-heading-color input[type="color"]:disabled {
+    cursor: default;
+    opacity: .45;
+}
+
+.slowcloud-cm-heading-color-default {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+    color: #667085;
+    font-size: 12px;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.slowcloud-cm-heading-color-default input {
+    margin: 0;
+}
+
 .slowcloud-cm-heading-menu .slowcloud-cm-command[data-tooltip]::after {
     top: calc(100% + 5px);
     bottom: auto;
