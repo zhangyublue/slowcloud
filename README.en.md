@@ -32,10 +32,11 @@ Demo site: [https://slowcloud.cn](https://slowcloud.cn)
 - Improved visit statistics. The theme can record PV, UV, IP, and recent visits by itself, while the `SlowcloudStatistics` plugin mainly provides the admin statistics panel.
 - More precise statistics filtering, excluding logged-in administrators, HEAD requests, non-HTML requests, prefetch requests, and common crawler user agents. Excluded visits can still appear in recent visits, but they do not increase PV, UV, or post views.
 - Added a post TOC switch, disabled by default. Added poster alt text and three post list styles for posts with posters: standard poster, horizontal media, and immersive cover.
-- Article content images and post poster images can be enlarged on click. Internal navigation shows a top loading bar that automatically moves below the header when the header is visible.
+- Article content images and post poster images can be enlarged on click. When an article has multiple previewable images, the preview offers previous/next buttons and arrow-key navigation. Internal navigation shows a top loading bar that automatically moves below the header when the header is visible.
 - Added custom entry and social platform configuration. Multiple links can be configured in the admin panel with a name, SVG icon, and target URL.
 - Improved tag cloud and post tag display with `#` prefixes and tag counts. Code blocks now include a copy button.
 - Added version query strings for theme assets, and improved editor preview, TOC preview, code block insertion, and draft custom-field saving.
+- Attachment items in the editor now show image thumbnails or file icons plus a Copy URL button, including newly uploaded attachments.
 
 ### V1.0.0
 
@@ -81,6 +82,47 @@ Demo site: [https://slowcloud.cn](https://slowcloud.cn)
 - `Default Theme Mode`: light, dark, or system.
 - `Upload Image CDN URL`: CDN root such as `https://cdn.example.com`. It rewrites upload images and emoji image URLs.
 - `ICP Registration`, `Public Security Registration`: footer registration information.
+
+## Photo Grid
+
+Use `[photos]` in post content to build a photo grid. Each row defaults to 4 equal columns, each photo defaults to 1 column, and `span` lets a photo take more columns. All photos share a fixed row height and fill their cells with `cover` cropping.
+
+```text
+[photos columns="4" height="200" gap="12"]
+[photo src="/usr/uploads/2026/12/a.jpg" alt="Sunset by the sea"]
+[photo src="/usr/uploads/2026/12/b.jpg" alt="Old street" span="2"]
+[photo src="https://example.com/c.jpg" alt="Window seat"]
+[photo src="https://example.com/d.jpg" alt="Distant hills" span="3"]
+[/photos]
+```
+
+- `columns`: number of columns per row, default `4`, range `1`–`6`.
+- `height`: row height in px, default `200`, range `40`–`1200`.
+- `gap`: gap in px, default `12`, range `0`–`64`.
+- `span`: number of columns a single photo occupies, default `1`, and it cannot exceed `columns`. On mobile the grid collapses to 2 columns and clamps spans automatically.
+- `src` is the required image URL, supporting site-relative and `http` or `https` URLs. `alt` is the image description. Put each `[photo]` on its own line. Photos wrap in source order; when a span does not fit at the end of a row, the next photo starts a new row without reordering.
+- Photo grids have no captions. Invalid syntax is left as original text, and `[photos]` examples inside code fences are not parsed. The editor toolbar offers `Insert Photo Grid` as a template, and the split fullscreen preview renders the grid live.
+
+## Centered Heading
+
+Use `[heading]` in post content to add a centered heading with a vertically centered gray line on each side. `level` selects the H1–H6 font size and defaults to `2`.
+
+```text
+[heading level="2"]Heading text[/heading]
+```
+
+The title text can also be placed on its own line:
+
+```text
+[heading level="3"]
+Heading text
+[/heading]
+```
+
+- `level`: `1`–`6`, default `2`; renders the matching `h1`–`h6` tag and uses the theme font size.
+- The title content supports inline Markdown such as bold, links, and inline code, but must stay in a single paragraph.
+- The heading is included in the article table of contents (H2–H4) just like a regular heading.
+- Invalid syntax is left as original text, and `[heading]` examples inside code fences are not parsed. The editor toolbar offers `Insert Centered Heading` and lets you choose H1–H6.
 
 ## File And Directory Guide
 

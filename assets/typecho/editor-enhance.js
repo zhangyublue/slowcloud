@@ -14,6 +14,8 @@
     var tocTimer = null;
     var previewTocBound = false;
     var customFieldChangeBound = false;
+    var attachmentEnhanceBound = false;
+    var attachmentObserver = null;
     var themeQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 
     function injectStyle(id, href) {
@@ -1001,6 +1003,12 @@
         indentButton.classList.add('slowcloud-indent-button');
         indentButton.title = labels.indent || '插入两个全角空格';
         indentButton.setAttribute('aria-label', indentButton.title);
+
+        var icon = indentButton.querySelector('span');
+        if (icon) {
+            icon.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+                + '<path d="M9 6h11M4 12h16M4 18h16M4 4v4m0 0 2-2M4 8 2 6"/></svg>';
+        }
     }
 
     function bindTocField() {
@@ -1130,6 +1138,211 @@
         }
     }
 
+    function attachmentItemUrl(item) {
+        var url = '';
+
+        if (window.jQuery) {
+            url = window.jQuery(item).data('url') || '';
+        }
+
+        if (!url) {
+            url = item.getAttribute('data-url') || '';
+        }
+
+        return String(url).trim();
+    }
+
+    function attachmentItemIsImage(item) {
+        var value;
+
+        if (window.jQuery) {
+            value = window.jQuery(item).data('image');
+        }
+
+        if (typeof value === 'undefined') {
+            value = item.getAttribute('data-image');
+        }
+
+        return value === true || value === 1 || value === '1';
+    }
+
+    function createAttachmentFileIcon() {
+        var icon = document.createElement('span');
+        icon.className = 'slowcloud-attachment-thumb__file';
+        icon.setAttribute('aria-hidden', 'true');
+        icon.innerHTML = '<svg viewBox="0 0 24 24" focusable="false">'
+            + '<path d="M7 3.5h7l4 4V20.5H7z"/>'
+            + '<path d="M14 3.5v4h4M9.5 12h5M9.5 15.5h5"/>'
+            + '</svg>';
+        return icon;
+    }
+
+    function legacyCopyAttachmentText(text) {
+        return new Promise(function (resolve, reject) {
+            var area = document.createElement('textarea');
+            var previousFocus = document.activeElement;
+
+            area.value = text;
+            area.setAttribute('readonly', '');
+            area.style.position = 'fixed';
+            area.style.top = '-9999px';
+            area.style.left = '-9999px';
+            area.style.opacity = '0';
+            document.body.appendChild(area);
+            area.select();
+            area.setSelectionRange(0, text.length);
+
+            var copied = false;
+            try {
+                copied = document.execCommand('copy');
+            } catch (error) {
+                copied = false;
+            }
+
+            area.parentNode.removeChild(area);
+            if (previousFocus && typeof previousFocus.focus === 'function') {
+                previousFocus.focus();
+            }
+
+            if (copied) {
+                resolve();
+            } else {
+                reject(new Error('Copy failed'));
+            }
+        });
+    }
+
+    function copyAttachmentText(text) {
+        if (navigator.clipboard && window.isSecureContext) {
+            try {
+                return navigator.clipboard.writeText(text).catch(function () {
+                    return legacyCopyAttachmentText(text);
+                });
+            } catch (error) {
+                return legacyCopyAttachmentText(text);
+            }
+        }
+
+        return legacyCopyAttachmentText(text);
+    }
+
+    function setAttachmentCopyButtonState(button, state) {
+        window.clearTimeout(button.slowcloudCopyTimer);
+        button.slowcloudCopyTimer = null;
+
+        var label = '复制地址';
+        if (state === 'copied') {
+            label = '已复制';
+        } else if (state === 'failed') {
+            label = '复制失败';
+        }
+
+        button.textContent = label;
+        button.classList.toggle('is-copied', state === 'copied');
+        button.classList.toggle('is-failed', state === 'failed');
+
+        if (state !== 'idle') {
+            button.slowcloudCopyTimer = window.setTimeout(function () {
+                setAttachmentCopyButtonState(button, 'idle');
+            }, 1600);
+        }
+    }
+
+    function enhanceAttachmentItem(item) {
+        if (!item || item.tagName !== 'LI' || item.classList.contains('loading')) {
+            return;
+        }
+
+        var url = attachmentItemUrl(item);
+        if (!url) {
+            return;
+        }
+
+        if (!item.querySelector(':scope > .slowcloud-attachment-thumb')) {
+            var thumb = document.createElement('span');
+            thumb.className = 'slowcloud-attachment-thumb';
+
+            if (attachmentItemIsImage(item)) {
+                var image = document.createElement('img');
+                image.className = 'slowcloud-attachment-thumb__image';
+                image.src = url;
+                image.alt = '';
+                image.loading = 'lazy';
+                image.decoding = 'async';
+                image.addEventListener('error', function () {
+                    if (image.parentNode === thumb) {
+                        thumb.removeChild(image);
+                        thumb.appendChild(createAttachmentFileIcon());
+                    }
+                });
+                thumb.appendChild(image);
+            } else {
+                thumb.appendChild(createAttachmentFileIcon());
+            }
+
+            item.insertBefore(thumb, item.firstChild);
+        }
+
+        if (!item.querySelector(':scope > .slowcloud-attachment-copy')) {
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'slowcloud-attachment-copy';
+            button.textContent = '复制地址';
+            button.title = '复制地址';
+            button.setAttribute('aria-live', 'polite');
+            button.addEventListener('click', function (event) {
+                event.preventDefault();
+                event.stopPropagation();
+
+                var currentUrl = attachmentItemUrl(item);
+                if (!currentUrl) {
+                    return;
+                }
+
+                copyAttachmentText(currentUrl).then(function () {
+                    setAttachmentCopyButtonState(button, 'copied');
+                }, function () {
+                    setAttachmentCopyButtonState(button, 'failed');
+                });
+            });
+            item.appendChild(button);
+        }
+
+        item.classList.add('slowcloud-attachment-enhanced');
+    }
+
+    function enhanceAttachmentList(list) {
+        Array.prototype.slice.call(list.children).forEach(function (item) {
+            enhanceAttachmentItem(item);
+        });
+    }
+
+    function bindAttachmentEnhance() {
+        if (attachmentEnhanceBound) {
+            return;
+        }
+
+        var list = document.getElementById('file-list');
+        if (!list) {
+            return;
+        }
+
+        attachmentEnhanceBound = true;
+        enhanceAttachmentList(list);
+
+        if (typeof MutationObserver === 'function') {
+            attachmentObserver = new MutationObserver(function () {
+                enhanceAttachmentList(list);
+            });
+            attachmentObserver.observe(list, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ['data-url', 'data-image']
+            });
+        }
+    }
+
     function forceMarkdownEditor() {
         var attempts = 0;
 
@@ -1161,6 +1374,7 @@
         interceptIndentButton();
         bindThemeFields();
         bindTocField();
+        bindAttachmentEnhance();
         bindPreviewTocRefresh();
         bindOutsideClose();
         highlightPreviewCode();
