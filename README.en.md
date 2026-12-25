@@ -124,6 +124,24 @@ Heading text
 - The heading is included in the article table of contents (H2–H4) just like a regular heading.
 - Invalid syntax is left as original text, and `[heading]` examples inside code fences are not parsed. The editor toolbar offers `Insert Centered Heading` and lets you choose H1–H6.
 
+## Bar Heading
+
+Set `mode="bar"` on `[heading]` to render a heading with a vertical bar on its left. `level` still selects the H1–H6 font size, while `color` adjusts the bar color. When `color` is omitted, the default is `#F2D0CE` in light mode and `#264557` in dark mode.
+
+```text
+[heading mode="bar" level="2"]Heading text[/heading]
+[heading mode="bar" level="3" color="#e57373"]Heading with a custom color[/heading]
+```
+
+- `mode`: defaults to `center` (the centered heading with side lines); use `bar` for the left vertical bar style.
+- `color`: optional; supports hex colors, `rgb()`, `hsl()`, and common color names. When omitted, it uses `#F2D0CE` in light mode and `#264557` in dark mode.
+- Font sizes, inline Markdown, the article table of contents (H2–H4), invalid-syntax fallback, and code-fence protection work the same way as with centered headings.
+- The editor toolbar offers `Insert Bar Heading`, letting you choose H1–H6 and a bar color. It writes `color="#f2d0ce"` by default, or omits `color` when `Use default color` is checked, following the light/dark theme color.
+
+## Bold Highlight
+
+Using Markdown bold syntax (`**text**` or `__text__`) in post content adds a color bar under the bold text: `#F2D0CE` in light mode and `#264557` in dark mode. It follows the active theme and appears in both the article content and the editor preview.
+
 ## File And Directory Guide
 
 ```txt
@@ -174,6 +192,7 @@ slowcloud/
 
 - To use the timeline, create a standalone page and select the `Timeline Page` template.
 - To view PV, UV, IP, and recent visit records in the admin area, enable the `SlowcloudStatistics` plugin and open the `Slowcloud Statistics` panel.
+- The editor's word counter counts non-whitespace characters in the rendered preview text only, excluding Markdown syntax, shortcode attributes, whitespace, and editor-added interface text.
 
 ## Acknowledgements
 

@@ -165,8 +165,8 @@ export function mountSlowcloudEditor(options) {
     counter.className = 'slowcloud-cm-count';
     let previousBodyOverflow = '';
 
-    function updateCount(source) {
-        counter.textContent = '字数 ' + source.replace(/\s/g, '').length;
+    function updateCount() {
+        counter.textContent = '字数 ' + preview.textContent.replace(/\s/g, '').length;
     }
 
     function contentForSave(source) {
@@ -490,13 +490,20 @@ export function mountSlowcloudEditor(options) {
             const attributes = timelineAttributes(attributeSource);
             if (!attributes) return block;
             const level = photoNumber(attributes, 'level', 2, 1, 6);
+            const mode = typeof attributes.mode === 'string' ? attributes.mode.trim() : 'center';
+            const color = typeof attributes.color === 'string' ? attributes.color.trim() : '';
             const headingSource = body.trim();
-            if (level === null || !headingSource) return block;
+            if (level === null
+                || !['center', 'bar'].includes(mode)
+                || (color && !timelineColorIsValid(color))
+                || !headingSource) return block;
             const inline = headingInlineMarkdown(headingSource, convertMarkdown);
             if (inline === null) return block;
 
             const id = headings.length;
-            headings.push('<slowcloud-heading data-slowcloud-syntax="heading" level="' + level + '">' + inline + '</slowcloud-heading>');
+            headings.push('<slowcloud-heading data-slowcloud-syntax="heading" level="' + level + '" mode="' + mode + '"'
+                + (mode === 'bar' && color ? ' color="' + escapeCustomAttribute(color) + '"' : '')
+                + '>' + inline + '</slowcloud-heading>');
             return '<!--slowcloud-heading:' + id + '-->';
         });
         return {source: compiled, headings};
@@ -635,8 +642,14 @@ export function mountSlowcloudEditor(options) {
         container.querySelectorAll('slowcloud-heading[data-slowcloud-syntax="heading"]').forEach(heading => {
             let level = Number.parseInt(heading.getAttribute('level') || '', 10);
             if (!Number.isInteger(level) || level < 1 || level > 6) level = 2;
+            const mode = heading.getAttribute('mode') === 'bar' ? 'bar' : 'center';
+            let color = (heading.getAttribute('color') || '').trim();
+            if (color && !timelineColorIsValid(color)) color = '';
             const element = document.createElement('h' + level);
-            element.className = 'slowcloud-heading';
+            element.className = mode === 'bar' ? 'slowcloud-bar-heading' : 'slowcloud-heading';
+            if (mode === 'bar' && color) {
+                element.style.setProperty('--slowcloud-bar-heading-color', color);
+            }
             const text = document.createElement('span');
             text.className = 'slowcloud-heading__text';
             while (heading.firstChild) text.appendChild(heading.firstChild);
@@ -742,7 +755,6 @@ export function mountSlowcloudEditor(options) {
 
                 applyingPadding = false;
                 schedulePreview(source);
-                updateCount(source);
                 requestAnimationFrame(ensureVisibleLines);
             })
         ]
@@ -803,6 +815,7 @@ export function mountSlowcloudEditor(options) {
 
         if (window.DOMPurify) html = window.DOMPurify.sanitize(html, {USE_PROFILES: {html: true, svg: true}});
         preview.innerHTML = html;
+        updateCount();
         requestAnimationFrame(() => requestAnimationFrame(() => alignTimelines(preview)));
         preview.dispatchEvent(new CustomEvent('slowcloud:preview-refresh', {bubbles: true}));
     }
@@ -820,6 +833,15 @@ export function mountSlowcloudEditor(options) {
         const selected = view.state.sliceDoc(range.from, range.to) || fallback || '';
         view.dispatch(view.state.replaceSelection(before + selected + after));
         view.focus();
+    }
+
+    function insertBlock(before, after, fallback) {
+        const range = view.state.selection.main;
+        const beforeText = view.state.sliceDoc(0, range.from);
+        const afterText = view.state.sliceDoc(range.to);
+        const leading = beforeText === '' || /(?:\r\n|\r|\n)$/.test(beforeText) ? '' : '\n';
+        const trailing = afterText === '' || /^(?:\r\n|\r|\n)/.test(afterText) ? '' : '\n';
+        insert(leading + before, after + trailing, fallback);
     }
 
     function applyHeading(level) {
@@ -876,6 +898,7 @@ export function mountSlowcloudEditor(options) {
         timeline: '<path d="M7 3v18M12 6h9M12 12h11M12 18h8"/><circle cx="7" cy="8" r="2.4"/><circle cx="7" cy="16" r="2.4"/>',
         photos: '<rect x="3" y="4.5" width="4.5" height="6" rx="1"/><rect x="9.75" y="4.5" width="4.5" height="6" rx="1"/><rect x="16.5" y="4.5" width="4.5" height="6" rx="1"/><rect x="3" y="13.5" width="11.25" height="6" rx="1"/><rect x="16.5" y="13.5" width="4.5" height="6" rx="1"/>',
         centeredHeading: '<path d="M9 6v12M15 6v12M9 12h6"/><path d="M3 12h2.5M18.5 12h2.5"/>',
+        barHeading: '<path d="M4 6v12"/><path d="M9 6v12M15 6v12M9 12h6"/>',
         attachment: '<path d="m18.5 11.5-7.8 7.8a4 4 0 0 1-5.7-5.7l8.1-8.1a2.75 2.75 0 0 1 3.9 3.9L9 17.4a1.5 1.5 0 0 1-2.1-2.1l7.4-7.4"/>'
     };
 
@@ -920,7 +943,53 @@ export function mountSlowcloudEditor(options) {
                 view.focus();
                 return;
             }
-            insert('[heading level="' + level + '"]', '[/heading]', '居中标题');
+            insertBlock('[heading level="' + level + '"]', '[/heading]', '居中标题');
+        });
+        root.appendChild(dialog);
+        return dialog;
+    }
+
+    function createBarHeadingDialog() {
+        const dialog = document.createElement('dialog');
+        dialog.className = 'slowcloud-cm-timeline-dialog slowcloud-cm-heading-dialog';
+        dialog.innerHTML = '<form method="dialog"><strong>插入竖线标题</strong>'
+            + '<div class="slowcloud-cm-heading-levels">'
+            + [1, 2, 3, 4, 5, 6].map(level => '<button type="submit" value="' + level + '">H' + level + '</button>').join('')
+            + '</div>'
+            + '<div class="slowcloud-cm-heading-color">'
+            + '<label for="slowcloud-cm-bar-color">竖线颜色</label>'
+            + '<input id="slowcloud-cm-bar-color" type="color" value="#F2D0CE">'
+            + '<label class="slowcloud-cm-heading-color-default"><input type="checkbox"> 使用默认色</label>'
+            + '</div>'
+            + '<button type="submit" value="cancel">取消</button></form>';
+        const colorInput = dialog.querySelector('input[type="color"]');
+        const useDefaultColor = dialog.querySelector('.slowcloud-cm-heading-color-default input');
+        useDefaultColor.addEventListener('change', () => {
+            colorInput.disabled = useDefaultColor.checked;
+        });
+        colorInput.disabled = useDefaultColor.checked;
+        dialog.querySelector('form').addEventListener('submit', (event) => {
+            event.preventDefault();
+            const submitter = event.submitter;
+            dialog.close(submitter && submitter.value ? submitter.value : 'cancel');
+        });
+        dialog.querySelectorAll('button[type="submit"]').forEach((button) => {
+            button.addEventListener('click', (event) => {
+                event.preventDefault();
+                dialog.close(button.value);
+            });
+        });
+        dialog.addEventListener('close', () => {
+            const level = Number.parseInt(dialog.returnValue, 10);
+            if (!Number.isInteger(level) || level < 1 || level > 6) {
+                view.focus();
+                return;
+            }
+            let attributes = 'level="' + level + '" mode="bar"';
+            if (!useDefaultColor.checked) {
+                attributes += ' color="' + colorInput.value + '"';
+            }
+            insertBlock('[heading ' + attributes + ']', '[/heading]', '竖线标题');
         });
         root.appendChild(dialog);
         return dialog;
@@ -958,10 +1027,15 @@ export function mountSlowcloudEditor(options) {
 
     const timelineDialog = createTimelineDialog();
     const centeredHeadingDialog = createCenteredHeadingDialog();
+    const barHeadingDialog = createBarHeadingDialog();
     const commands = [
         ['centered-heading', '插入居中标题', 'centeredHeading', () => {
             centeredHeadingDialog.returnValue = 'cancel';
             centeredHeadingDialog.showModal();
+        }],
+        ['bar-heading', '插入竖线标题', 'barHeading', () => {
+            barHeadingDialog.returnValue = 'cancel';
+            barHeadingDialog.showModal();
         }],
         ['indent', '首行空两格', 'firstLineIndent', () => insert('　　', '', '')],
         ['bold', '加粗', 'bold', () => insert('**', '**', '加粗文字')],
@@ -1044,7 +1118,6 @@ export function mountSlowcloudEditor(options) {
         document.addEventListener('mousemove', move); document.addEventListener('mouseup', stop);
     });
     renderPreview(textarea.value);
-    updateCount(textarea.value);
     preview.addEventListener('load', () => alignTimelines(preview), true);
     requestAnimationFrame(ensureVisibleLines);
     window.addEventListener('resize', () => {

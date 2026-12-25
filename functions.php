@@ -3270,8 +3270,13 @@ function slowcloud_compile_headings_markdown(string $text): array
         }
 
         $level = slowcloud_component_number($attributes, 'level', 2, 1, 6);
+        $mode = isset($attributes['mode']) ? trim((string) $attributes['mode']) : 'center';
+        $color = isset($attributes['color']) ? trim((string) $attributes['color']) : '';
         $headingSource = trim((string) $matches[2]);
-        if ($level === null || $headingSource === '') {
+        if ($level === null
+            || !in_array($mode, ['center', 'bar'], true)
+            || ($color !== '' && !slowcloud_timeline_color_is_valid($color))
+            || $headingSource === '') {
             return $matches[0];
         }
 
@@ -3281,7 +3286,9 @@ function slowcloud_compile_headings_markdown(string $text): array
         }
 
         $id = count($headings);
-        $headings[$id] = '<slowcloud-heading data-slowcloud-syntax="heading" level="' . $level . '">' . $inline . '</slowcloud-heading>';
+        $headings[$id] = '<slowcloud-heading data-slowcloud-syntax="heading" level="' . $level . '" mode="' . $mode . '"'
+            . ($mode === 'bar' && $color !== '' ? ' color="' . htmlspecialchars($color, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '"' : '')
+            . '>' . $inline . '</slowcloud-heading>';
         return '<!--slowcloud-heading:' . $id . '-->';
     }, $text);
 
@@ -3610,8 +3617,14 @@ function slowcloud_render_custom_tags(string $html): string
 
             $level = (int) $heading->getAttribute('level');
             $level = $level >= 1 && $level <= 6 ? $level : 2;
+            $mode = $heading->getAttribute('mode') === 'bar' ? 'bar' : 'center';
+            $color = trim((string) $heading->getAttribute('color'));
+            $color = $color !== '' && slowcloud_timeline_color_is_valid($color) ? $color : '';
             $element = $document->createElement('h' . $level);
-            $element->setAttribute('class', 'slowcloud-heading');
+            $element->setAttribute('class', $mode === 'bar' ? 'slowcloud-bar-heading' : 'slowcloud-heading');
+            if ($mode === 'bar' && $color !== '') {
+                $element->setAttribute('style', '--slowcloud-bar-heading-color:' . $color . ';');
+            }
             $text = $document->createElement('span');
             $text->setAttribute('class', 'slowcloud-heading__text');
             while ($heading->firstChild) {
